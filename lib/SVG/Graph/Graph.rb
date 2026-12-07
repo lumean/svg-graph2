@@ -169,9 +169,10 @@ module SVG
           :no_css               => false,
           :add_popups           => false,
           :popup_radius         => 10,
-          :number_format        => '%.2f',
-          :style_sheet          => '',
-          :inline_style_sheet   => ''
+          :number_format          => '%.2f',
+          :style_sheet            => '',
+          :inline_style_sheet     => '',
+          :additional_style_sheet => ''
         })
         set_defaults if self.respond_to? :set_defaults
         # override default values with user supplied values
@@ -244,14 +245,16 @@ module SVG
         start_svg
         calculate_graph_dimensions
         @foreground = Element.new( "g" )
+        @popup_layer = nil
         draw_graph
         draw_titles
         draw_legend
         draw_data  # this method needs to be implemented by child classes
+        @foreground.add_element(@popup_layer) if @popup_layer
         @graph.add_element( @foreground )
         style
 
-        data = ""
+        data = +""
         @doc.write( data, 0 )
 
         if @config[:compress]
@@ -279,7 +282,7 @@ module SVG
         burn
         f = REXML::Formatters::Pretty.new(0)
         f.compact = true
-        out = ''
+        out = +''
         f.write(@root, out)
         return out
       end
@@ -318,6 +321,11 @@ module SVG
       #   see also https://github.com/erullmann/svg-graph2/commit/55eb6e983f6fcc69cc5a110d0ee6e05f906f639a
       #   Default: ''
       attr_accessor :inline_style_sheet
+      #   Define additional CSS to append after the default stylesheet or
+      #   inline_style_sheet. This can override selected default rules.
+      #   With no_css enabled, additional rules are applied to matching classes.
+      #   Default: ''
+      attr_accessor :additional_style_sheet
       #   (Bool) Show the value of each element of data on the graph
       attr_accessor :show_data_values
       #   By default (nil/undefined) the x-axis is at the bottom of the graph.
@@ -595,7 +603,8 @@ module SVG
             (x+txt_width > @graph_width ? "text-anchor: end;" : "text-anchor: start;")
           t.text = label.to_s
 
-          @foreground.add_element( g )
+          @popup_layer ||= Element.new("g")
+          @popup_layer.add_element(g)
 
           # add a circle to catch the mouseover
           mouseover = Element.new( "circle" )
@@ -613,9 +622,9 @@ module SVG
             href = Element.new("a")
             href.add_attribute("xlink:href", url)
             href.add_element(mouseover)
-            @foreground.add_element(href)
+            @popup_layer.add_element(href)
           else
-            @foreground.add_element(mouseover)
+            @popup_layer.add_element(mouseover)
           end
         elsif !url.nil?
           # add a circle to catch the mouseover
@@ -802,15 +811,15 @@ module SVG
       end
 
       # adds the datapoint text to the graph only if the config option is set
-      def make_datapoint_text( x, y, value, style="" )
+      def make_datapoint_text( x, y, value, style=+"" )
         if show_data_values
           text_str = value
           text_str = @number_format % value if numeric?(value)
           # change anchor is label overlaps axis, normally anchor is middle (that's why we compute length/2)
           if x < text_str.length/2 * font_size
-            style << "text-anchor: start;"
+            style += "text-anchor: start;"
           elsif x > @graph_width - text_str.length/2 * font_size
-            style << "text-anchor: end;"
+            style += "text-anchor: end;"
           end
           # background for better readability
           text = @foreground.add_element( "text", {
@@ -1167,20 +1176,19 @@ module SVG
       end
 
       def parse_css
-        css = get_style
+        css = stylesheet_content
         rv = {}
-        while css =~ /^(\.(\w+)(?:\s*,\s*\.\w+)*)\s*\{/m
-          names = $1
-          css = $'
-          css =~ /([^}]+)\}/m
-          content = $1
-          css = $'
+        loop do
+          selector_match = /^(\.(\w+)(?:\s*,\s*\.\w+)*)\s*\{/m.match(css)
+          break unless selector_match
 
-          nms = []
-          while names =~ /^\s*,?\s*\.(\w+)/
-            nms << $1
-            names = $'
-          end
+          names = selector_match[1]
+          css = selector_match.post_match
+          content_match = /([^}]+)\}/m.match(css)
+          content = content_match[1]
+          css = content_match.post_match
+
+          nms = names.scan(/\.(\w+)/).flatten
 
           content = content.tr( "\n\t", " ")
           for name in nms
@@ -1190,6 +1198,12 @@ module SVG
           end
         end
         return rv
+      end
+
+      def stylesheet_content
+        content = inline_style_sheet.to_s.empty? ? get_style : inline_style_sheet
+        additional = additional_style_sheet.to_s
+        additional.empty? ? content : "#{content}\n#{additional}"
       end
 
 
@@ -1263,14 +1277,9 @@ module SVG
           end
         end
         if !no_css
-          if inline_style_sheet && inline_style_sheet != ''
-            style = defs.add_element( "style", {"type"=>"text/css"} )
-            style << CData.new( inline_style_sheet )
-          else
-            @root << Comment.new(" include default stylesheet if none specified ")
-            style = defs.add_element( "style", {"type"=>"text/css"} )
-            style << CData.new( get_style )
-          end
+          @root << Comment.new(" include default stylesheet if none specified ") if
+            inline_style_sheet.to_s.empty?
+          defs.add_element("style", {"type" => "text/css"}) << CData.new(stylesheet_content)
         end
 
         @root << Comment.new( "SVG Background" )

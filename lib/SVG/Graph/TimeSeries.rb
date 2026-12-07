@@ -225,9 +225,9 @@ module SVG
 
         rv = []
         if timescale_divisions
-          timescale_divisions =~ /(\d+) ?(day|week|month|year|hour|minute|second)?/
-          division_units = $2 ? $2 : "day"
-          amount = $1.to_i
+          match = /(\d+) ?(day|week|month|year|hour|minute|second)?/.match(timescale_divisions)
+          division_units = match ? (match[2] || "day") : "day"
+          amount = match ? match[1].to_i : 0
           raise ArgumentError, ':timescale_divisions must specify a positive interval' if strict_bounds && amount <= 0
 
           if amount
@@ -269,8 +269,7 @@ module SVG
             # only do this if division_units is not year or month. Those are done already above in the cases.
             if step
               @x_scale_division = step
-              x_times = ((max_value.to_f - min_value) / @x_scale_division.to_f).ceil + 1
-              x_times.times { |i| rv << (min_value + @x_scale_division * i) }
+              rv = linear_tick_values(min_value, max_value, @x_scale_division)
             end
             return strict_bounds ? rv.select { |value| value <= max_value } : rv
           end
@@ -278,9 +277,7 @@ module SVG
         # if we haven't returned anything, fall back to @x_scale_division
         return strict_tick_values(min_value, max_value, @x_scale_division, scale_x_integers) if strict_bounds
 
-        x_times = ((max_value.to_f - min_value) / @x_scale_division.to_f).ceil + 1
-        x_times.times { |i| rv << (min_value + @x_scale_division * i) }
-        rv
+        linear_tick_values(min_value, max_value, @x_scale_division)
       end # get_x_values
 
     end # class TimeSeries

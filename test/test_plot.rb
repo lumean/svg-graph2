@@ -98,6 +98,92 @@ class TestSvgGraphPlot < Test::Unit::TestCase
     assert_in_delta(width * 3 / 8.0, ticks[1].attributes['x'].to_f, 0.0001)
   end
 
+  def test_regular_ticks_are_consistent_between_plot_and_timeseries
+    plot = SVG::Graph::Plot.new(
+      :key => false, :min_x_value => 0, :max_x_value => 10, :scale_x_divisions => 2
+    )
+    plot.add_data(:data => [0, 0, 10, 10])
+    plot.burn
+    assert_equal([0, 2, 4, 6, 8, 10], plot.send(:get_x_values))
+
+    timeseries = SVG::Graph::TimeSeries.new(
+      :key => false, :min_x_value => '2020-01-01', :max_x_value => '2020-01-05',
+      :scale_x_divisions => 86_400
+    )
+    timeseries.add_data(:data => ['2020-01-01', 0, '2020-01-05', 10])
+    timeseries.burn
+    expected = (1..5).map { |day| Time.local(2020, 1, day).to_i }
+    assert_equal(expected, timeseries.send(:get_x_values))
+  end
+
+  def test_no_css_inlines_styles_for_single_and_grouped_selectors
+    graph = SVG::Graph::Plot.new(:key => false, :no_css => true)
+    graph.add_data(:data => [1, 1, 2, 2])
+    document = REXML::Document.new(graph.burn_svg_only)
+    line = REXML::XPath.first(document, "//*[local-name()='path' and @class='line1']")
+    point = REXML::XPath.first(document, "//*[local-name()='circle' and @class='dataPoint1']")
+
+    assert_match(/stroke: #ff0000/, line.attributes['style'])
+    assert_match(/fill: #ff0000/, point.attributes['style'])
+  end
+
+  def test_additional_style_sheet_is_appended_to_default_styles
+    graph = SVG::Graph::Plot.new(
+      :key => false, :additional_style_sheet => '.line1 { stroke: #123456; }'
+    )
+    graph.add_data(:data => [1, 1, 2, 2])
+    document = REXML::Document.new(graph.burn_svg_only)
+    style = REXML::XPath.first(document, "//*[local-name()='style']")
+    css = style.children.find { |child| child.is_a?(REXML::CData) }.value
+
+    assert_includes(css, '.graphBackground')
+    assert_includes(css, '.line1 { stroke: #123456; }')
+    assert_operator(
+      css.index('.line1 { stroke: #123456; }'),
+      :>,
+      css.index('/* End copy for external style sheet */')
+    )
+  end
+
+  def test_additional_style_sheet_is_inlined_with_no_css
+    graph = SVG::Graph::Plot.new(
+      :key => false, :no_css => true,
+      :additional_style_sheet => '.line1 { stroke: #123456; }'
+    )
+    graph.add_data(:data => [1, 1, 2, 2])
+    document = REXML::Document.new(graph.burn_svg_only)
+    line = REXML::XPath.first(document, "//*[local-name()='path' and @class='line1']")
+    point = REXML::XPath.first(document, "//*[local-name()='circle' and @class='dataPoint1']")
+
+    assert_match(/stroke: #123456/, line.attributes['style'])
+    assert_match(/fill: #ff0000/, point.attributes['style'])
+  end
+
+  def test_plot_subclass_can_format_x_axis_independently
+    plot_class = Class.new(SVG::Graph::Plot) do
+      def draw_x_labels
+        previous_format = number_format
+        self.number_format = '%d'
+        super
+      ensure
+        self.number_format = previous_format
+      end
+    end
+    graph = plot_class.new(
+      :key => false, :number_format => '%.2f', :scale_x_integers => true,
+      :scale_x_divisions => 1, :scale_y_divisions => 0.25,
+      :min_x_value => 0, :max_x_value => 2, :min_y_value => 0, :max_y_value => 1
+    )
+    graph.add_data(:data => [0, 0.1, 2, 0.9])
+    document = REXML::Document.new(graph.burn_svg_only)
+    x_labels = REXML::XPath.match(document, "//*[local-name()='text' and @class='xAxisLabels']")
+    y_labels = REXML::XPath.match(document, "//*[local-name()='text' and @class='yAxisLabels']")
+
+    assert_equal(%w[0 1 2], x_labels.map(&:text))
+    assert_includes(y_labels.map(&:text), '0.25')
+    assert_equal('%.2f', graph.number_format)
+  end
+
   def test_strict_integer_ticks_do_not_move_fractional_bounds
     graph = SVG::Graph::Plot.new(:key => false, :strict_bounds => true,
                                  :min_x_value => 1.5, :max_x_value => 4.5,
@@ -129,7 +215,8 @@ class TestSvgGraphPlot < Test::Unit::TestCase
                                        :timescale_divisions => '1 day')
     graph.add_data(:data => ['2020-01-01', 1, '2020-01-05', 9])
     root = REXML::Document.new(graph.burn_svg_only).root
-    assert_equal(3, graph.send(:get_x_values).length)
+    expected_ticks = (2..4).map { |day| Time.local(2020, 1, day).to_i }
+    assert_equal(expected_ticks, graph.send(:get_x_values))
     assert_equal(Time.local(2020, 1, 2).to_i, graph.send(:min_x_range))
     assert_not_nil(REXML::XPath.first(root, "//*[local-name()='clipPath']"))
   end
@@ -148,7 +235,7 @@ class TestSvgGraphPlot < Test::Unit::TestCase
       graph = SVG::Graph::Plot.new({
         :height => 500,
         :width => 300,
-        :key => true,
+        :key => false,
         :scale_x_integers => true,
         :scale_y_integers => true,
       })
@@ -164,10 +251,19 @@ class TestSvgGraphPlot < Test::Unit::TestCase
       })
 
       out=graph.burn()
-      assert(out=~/Created with SVG::Graph/)
+      root = REXML::Document.new(out).root
+      [projection, actual].each_with_index do |data, index|
+        series = index + 1
+        assert_equal(1, REXML::XPath.match(
+          root, "//*[local-name()='path' and @class='line#{series}']"
+        ).length)
+        assert_equal(data.length / 2, REXML::XPath.match(
+          root, "//*[local-name()='circle' and @class='dataPoint#{series}']"
+        ).length)
+      end
   end
 
-  def test_plot_axis_too_short
+  def test_plot_axis_range_expands_to_include_data_outside_configured_bounds
     graph = SVG::Graph::Plot.new({
       :height => 500,
       :width => 300,
@@ -189,6 +285,14 @@ class TestSvgGraphPlot < Test::Unit::TestCase
 
     out = graph.burn()
     File.write(File.expand_path("plot_#{__method__}.html", @output_folder), out)
+    root = REXML::Document.new(out).root
+    points = REXML::XPath.match(root, "//*[local-name()='circle' and @class='dataPoint1']")
+
+    assert_equal(5, graph.send(:min_x_range))
+    assert_equal(12, graph.send(:max_x_range))
+    assert_equal(5, graph.send(:min_y_range))
+    assert_equal(12, graph.send(:max_y_range))
+    assert_equal(6, points.length)
   end
 
   def test_default_plot_emits_polyline_connecting_data_points
@@ -331,6 +435,27 @@ class TestSvgGraphPlot < Test::Unit::TestCase
     assert_no_match(/\(9.09876765, 4\)/, out)
     assert_match(/\(0.1, 18, third\)/, out)
     assert_no_match(/\(0.1, 18\)/, out)
+  end
+
+  def test_popups_render_after_all_data_point_labels
+    graph = SVG::Graph::Plot.new(
+      :key => false, :add_popups => true, :show_data_values => true
+    )
+    graph.add_data(:data => [1, 1, 2, 2, 3, 3], :title => 'Series')
+    root = REXML::Document.new(graph.burn_svg_only).root
+    popup_groups = REXML::XPath.match(root, "//*[local-name()='g' and @visibility='hidden']")
+    labels = REXML::XPath.match(root, "//*[local-name()='text' and @class='dataPointLabel']")
+    points = REXML::XPath.match(root, "//*[local-name()='circle' and @class='dataPoint1']")
+
+    assert_equal(3, popup_groups.length)
+    assert_equal(3, labels.length)
+    assert_equal(3, points.length)
+    popup_layer = popup_groups.first.parent
+    foreground = popup_layer.parent
+
+    assert_same(foreground, labels.first.parent)
+    assert_same(popup_layer, foreground.elements.to_a.last)
+    assert_equal([popup_layer], popup_groups.map(&:parent).uniq)
   end
 
   def test_combine_different_shapes_based_on_description

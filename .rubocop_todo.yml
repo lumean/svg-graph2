@@ -852,11 +852,6 @@ Style/OrAssignment:
     - 'lib/SVG/Graph/Schedule.rb'
 
 # This cop supports safe autocorrection (--autocorrect).
-Style/ParallelAssignment:
-  Exclude:
-    - 'lib/SVG/Graph/Plot.rb'
-
-# This cop supports safe autocorrection (--autocorrect).
 # Configuration parameters: AllowSafeAssignment, AllowInMultilineConditions.
 Style/ParenthesesAroundCondition:
   Exclude:
@@ -878,13 +873,6 @@ Style/PercentLiteralDelimiters:
     - 'test/percy.io_tests/plot_custom_shapes.rb'
     - 'test/test_err_bar.rb'
     - 'test/test_svg_graph.rb'
-
-# This cop supports safe autocorrection (--autocorrect).
-Style/PerlBackrefs:
-  Exclude:
-    - 'lib/SVG/Graph/Graph.rb'
-    - 'lib/SVG/Graph/Schedule.rb'
-    - 'lib/SVG/Graph/TimeSeries.rb'
 
 # This cop supports unsafe autocorrection (--autocorrect-all).
 # Configuration parameters: EnforcedStyle.
