@@ -335,9 +335,9 @@ EOL
         rv = []
         min, max, scale_division = x_range
         if timescale_divisions
-          timescale_divisions =~ /(\d+) ?(days|weeks|months|years|hours|minutes|seconds)?/
-          division_units = $2 ? $2 : "days"
-          amount = $1.to_i
+          match = /(\d+) ?(days|weeks|months|years|hours|minutes|seconds)?/.match(timescale_divisions)
+          division_units = match ? (match[2] || "days") : "days"
+          amount = match ? match[1].to_i : 0
           if amount
             step =  nil
             case division_units

@@ -199,8 +199,8 @@ module SVG
         cum_sum = Array.new(@config[:fields].length).fill(nil)
 
         for data in @data.reverse
-          lpath = ""
-          apath = ""
+          lpath = +""
+          apath = +""
 
           # reset cum_sum if we are not in a stacked graph
           if not stacked then cum_sum.fill(nil) end

@@ -149,7 +149,7 @@ module SVG
       # @return [String] the complete html file
       def burn
         f = REXML::Formatters::Pretty.new(0)
-        out = ''
+        out = +''
         f.write(@doc, out)
         out
       end # def burn
@@ -169,7 +169,7 @@ module SVG
         burn
         f = REXML::Formatters::Pretty.new(0)
         f.compact = true
-        out = ''
+        out = +''
         f.write(@svg, out)
         return out
       end # def burn_svg_only

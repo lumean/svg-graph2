@@ -123,30 +123,30 @@ class TestC3js < Minitest::Test
 
   end # def setup
 
-  # @param method_name [String]
-  # @param output [String]
-  # @return [void]
-  def write_file(method_name, output)
-    File.open(File.expand_path("c3js_#{method_name}.html", __dir__), "w+") do |f|
-      f.write(output)
-    end # File.open
-  end
-
   def test_burn
     g = SVG::Graph::C3js.new()
     g.add_chart_spec(@hash_chart_spec, "mychart1")
-    write_file("hash_#{__method__}", g.burn)
+    output = g.burn
+    document = REXML::Document.new(output)
+    assert_equal(1, REXML::XPath.match(document, "//*[local-name()='div' and @id='#{@bindto_id}']").length)
+    assert_includes(output, "var mychart1 = c3.generate(")
+    assert_includes(output, "\"bindto\":\"##{@bindto_id}\"")
 
     g = SVG::Graph::C3js.new()
     g.add_chart_spec(@heredoc_chart_spec)
-    write_file("heredoc_#{__method__}", g.burn)
+    output = g.burn
+    assert_includes(output, "var my_chart1 = c3.generate(")
+    assert_includes(output, "my_chart1.load")
   end # def test_burn
 
 
   def test_burn_svg_only
     g = SVG::Graph::C3js.new()
     g.add_chart_spec(@hash_chart_spec, "mychart1")
-    write_file(__method__, g.burn_svg_only)
+    document = REXML::Document.new(g.burn_svg_only)
+    assert_equal("div", document.root.name)
+    assert_equal(@bindto_id, document.root.attributes["id"])
+    assert_includes(document.to_s, "var mychart1 = c3.generate(")
   end # def test_burn_svg_only
 
   def test_invalid_file
@@ -170,7 +170,13 @@ class TestC3js < Minitest::Test
     }
     g = SVG::Graph::C3js.new(opts)
     g.add_chart_spec(@heredoc_chart_spec)
-    write_file(__method__, g.burn)
+    output = g.burn
+    document = REXML::Document.new(output)
+    head = REXML::XPath.first(document, "//*[local-name()='head']")
+    assert_equal(2, REXML::XPath.match(head, "./*[local-name()='script' and not(@src)]").length)
+    assert_equal(1, REXML::XPath.match(head, "./*[local-name()='style']").length)
+    assert_empty(REXML::XPath.match(head, "./*[local-name()='link']"))
+    assert_includes(output, "var my_chart1 = c3.generate(")
   end
 
 end # class TestC3js

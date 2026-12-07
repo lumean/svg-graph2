@@ -36,6 +36,26 @@ require 'SVG/Graph/Line'
 
 In the following some examples to get you up to speed.
 
+### CSS color overrides
+
+Use `additional_style_sheet` to override selected default styles without
+replacing the complete stylesheet. For example, a bar chart can change the
+first two dataset colors while retaining all other defaults:
+
+```ruby
+graph = SVG::Graph::Bar.new(
+  fields: %w[Jan Feb],
+  additional_style_sheet: <<~CSS
+    .fill1 { fill: #4477aa; }
+    .fill2 { fill: #ee7733; }
+  CSS
+)
+```
+
+The additional rules are appended after the default stylesheet. With
+`no_css: true`, use simple class selectors so the rules can be inlined onto
+the SVG elements.
+
 ### Bar
 ```ruby
 require 'SVG/Graph/Bar'
@@ -164,6 +184,41 @@ the symbol takes precedence over `DataPoint` shape criteria; otherwise the
 existing criteria and overlays work as before. Symbols inherit the series
 `dataPointN` CSS class. Subclasses that draw points themselves must opt in by
 calling the protected `draw_point_shape` helper.
+
+#### Axis-specific number formats
+
+`number_format` applies to both axes. If an application needs different
+formats, it can subclass `Plot` and temporarily change the format while the
+x-axis labels are drawn:
+
+```ruby
+class IntegerXAxisPlot < SVG::Graph::Plot
+  def draw_x_labels
+    previous_format = number_format
+    self.number_format = '%d'
+    super
+  ensure
+    self.number_format = previous_format
+  end
+end
+
+graph = IntegerXAxisPlot.new(
+  number_format: '%.2f',
+  scale_x_integers: true,
+  scale_x_divisions: 1,
+  scale_y_divisions: 0.25,
+  min_x_value: 0,
+  max_x_value: 2,
+  min_y_value: 0,
+  max_y_value: 1
+)
+graph.add_data(title: 'Measurements', data: [0, 0.1, 2, 0.9])
+```
+
+This keeps the integer x labels while y labels continue using `%.2f`. The
+override is local to the application; `number_format` remains unchanged after
+the x labels are drawn, so other labels and values retain the configured
+format.
 
 ![example plot graph](https://cdn.rawgit.com/lumean/svg-graph2/master/examples/plot.svg)
 

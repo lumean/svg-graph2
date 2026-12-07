@@ -268,7 +268,10 @@ module SVG
       # procedure to clear all the cached variables used in working out the
       # max and min ranges for the chart
       def clear_cache
-        @max_x_cache = @min_x_cache = @max_y_cache = @min_y_cache = nil
+        @max_x_cache = nil
+        @min_x_cache = nil
+        @max_y_cache = nil
+        @min_y_cache = nil
       end
 
       def max_x_datapoint
@@ -342,10 +345,7 @@ module SVG
 
         return strict_tick_values(min_value, max_value, scale_division, scale_x_integers) if strict_bounds
 
-        x_times = ((max_value.to_f - min_value) / @x_scale_division.to_f).ceil + 1
-        rv = []
-        x_times.times { |i| rv << (min_value + @x_scale_division * i) }
-        rv
+        linear_tick_values(min_value, max_value, @x_scale_division)
       end
       alias :get_x_labels :get_x_values
 
@@ -416,12 +416,14 @@ module SVG
             @y_scale_division /= 9.0
           end
         end
-        y_times = ((max_value.to_f - min_value) / @y_scale_division.to_f).ceil + 1
-        rv = []
-        y_times.times { |i| rv << (min_value + @y_scale_division * i) }
-        rv
+        linear_tick_values(min_value, max_value, @y_scale_division)
       end
       alias :get_y_labels :get_y_values
+
+      def linear_tick_values(minimum, maximum, division)
+        count = ((maximum.to_f - minimum) / division.to_f).ceil + 1
+        Array.new(count) { |index| minimum + division * index }
+      end
 
       def strict_tick_values(minimum, maximum, division, integers)
         validate_strict_division(division)
@@ -520,12 +522,15 @@ module SVG
           x_points = data[:data][X]
           y_points = data[:data][Y]
 
-          lpath = "L"
+          lpath = +"L"
           x_start = 0
           y_start = 0
           x_points.each_index { |idx|
             c = calc_coords(x_points[idx] -  x_min, y_points[idx] -  y_min)
-            x_start, y_start = c[:x],c[:y] if idx == 0
+            if idx == 0
+              x_start = c[:x]
+              y_start = c[:y]
+            end
             lpath << "#{c[:x]} #{c[:y]} "
           }
 
